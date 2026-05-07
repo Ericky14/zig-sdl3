@@ -3,12 +3,8 @@ const events = @import("events.zig");
 const root = @import("root");
 const std = @import("std");
 
-comptime {
-    _ = @cImport({
-        @cDefine("SDL_MAIN_USE_CALLBACKS", {});
-        @cInclude("SDL3/SDL_main.h");
-    });
-}
+// NOTE: @cImport was removed in Zig 0.17.
+// The SDL_MAIN_USE_CALLBACKS define is handled via translate-c in build.zig if needed.
 
 /// This will be called once before anything else.
 /// The argc/argv work like they always do.
