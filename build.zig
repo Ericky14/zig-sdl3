@@ -163,6 +163,7 @@ pub fn build(b: *std.Build) !void {
     // never use intrinsics, so keep that header out of the translation only.
     if (target.result.os.tag == .windows and target.result.abi == .gnu)
         translate_c.defineCMacro("__INTRIN_H_", null);
+    neuterDeclspec(translate_c, target);
 
     const c_module = translate_c.createModule();
 
@@ -185,6 +186,7 @@ pub fn build(b: *std.Build) !void {
         translate_c_main_callbacks.addSystemIncludePath(val);
     if (target.result.os.tag == .windows and target.result.abi == .gnu)
         translate_c_main_callbacks.defineCMacro("__INTRIN_H_", null);
+    neuterDeclspec(translate_c_main_callbacks, target);
     const c_main_callbacks_module = translate_c_main_callbacks.createModule();
 
     const sdl3 = b.addModule("sdl3", .{
@@ -350,3 +352,13 @@ const Config = struct {
     root_source_file: std.Build.LazyPath,
     version: std.SemanticVersion,
 };
+
+/// On non-Windows targets SDL_begin_code.h defines SDL_DECLSPEC as
+/// `__attribute__((visibility("default")))`, which Zig master's translate-c (Aro)
+/// rejects ("attribute argument is invalid, expected a string but got a string") on
+/// every one of SDL's ~1200 extern declarations. SDL guards the macro with #ifndef,
+/// and the bindings only need the declarations, so predefine it empty. Windows keeps
+/// its `__declspec(dllimport)` / empty forms, which translate fine.
+fn neuterDeclspec(step: *std.Build.Step.TranslateC, target: std.Build.ResolvedTarget) void {
+    if (target.result.os.tag != .windows) step.defineCMacro("SDL_DECLSPEC", "");
+}
