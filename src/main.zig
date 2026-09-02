@@ -61,7 +61,7 @@ pub fn enterAppMainCallbacks(
                     }
                     return c.SDL_APP_FAILURE;
                 };
-                return @intFromEnum(ret);
+                return @backingInt(ret);
             }
             return c.SDL_APP_CONTINUE;
         }
@@ -74,7 +74,7 @@ pub fn enterAppMainCallbacks(
                     }
                     return c.SDL_APP_FAILURE;
                 };
-                return @intFromEnum(ret);
+                return @backingInt(ret);
             }
             return c.SDL_APP_CONTINUE;
         }
@@ -87,13 +87,13 @@ pub fn enterAppMainCallbacks(
                     }
                     return c.SDL_APP_FAILURE;
                 };
-                return @intFromEnum(ret);
+                return @backingInt(ret);
             }
             return c.SDL_APP_CONTINUE;
         }
         pub fn quit(app_state_c: ?*anyopaque, result_c: c_uint) callconv(.c) void {
             if (app_quit) |cb| {
-                cb(@ptrCast(@alignCast(app_state_c)), @enumFromInt(result_c));
+                cb(@ptrCast(@alignCast(app_state_c)), @fromBackingInt(@intCast(result_c)));
             }
         }
     };

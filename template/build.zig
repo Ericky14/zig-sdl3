@@ -23,9 +23,7 @@ fn buildBin(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
     const run_cmd = b.addRunArtifact(exe);
     run_cmd.step.dependOn(b.getInstallStep());
 
-    if (b.args) |args| {
-        run_cmd.addArgs(args);
-    }
+    run_cmd.addPassthruArgs();
 
     const run_step = b.step("run", "Run the app");
     run_step.dependOn(&run_cmd.step);
@@ -97,7 +95,7 @@ fn buildWeb(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
 
     b.getInstallStep().dependOn(emcc_step);
 
-    const base_name = if (wasm.name_only_filename) |n| n else wasm.name;
+    const base_name = wasm.name;
 
     // Create filename with extension
     const html_file = try std.fmt.allocPrint(b.allocator, "{s}.html", .{base_name});
@@ -126,9 +124,7 @@ fn buildWeb(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
     const run_step = b.step("run", "Run the app (via emrun)");
     run_step.dependOn(&emrun_cmd.step);
 
-    if (b.args) |args| {
-        emrun_cmd.addArgs(args);
-    }
+    emrun_cmd.addPassthruArgs();
 }
 
 pub fn build(b: *std.Build) !void {

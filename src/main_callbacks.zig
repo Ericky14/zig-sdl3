@@ -3,8 +3,12 @@ const events = @import("events.zig");
 const root = @import("root");
 const std = @import("std");
 
-// NOTE: @cImport was removed in Zig 0.17.
-// The SDL_MAIN_USE_CALLBACKS define is handled via translate-c in build.zig if needed.
+// The exported main()/WinMain() definitions for main-callbacks apps come from SDL_main.h
+// translated with SDL_MAIN_USE_CALLBACKS (see build.zig); referencing the module here is
+// what pulls them into the binary.
+comptime {
+    _ = @import("c_main_callbacks");
+}
 
 /// This will be called once before anything else.
 /// The argc/argv work like they always do.
@@ -65,7 +69,7 @@ pub export fn SDL_AppInit(
             }
             return c.SDL_APP_FAILURE;
         };
-        return @intFromEnum(ret);
+        return @backingInt(ret);
     } else return c.SDL_APP_CONTINUE;
 }
 
@@ -130,7 +134,7 @@ pub export fn SDL_AppIterate(
             }
             return c.SDL_APP_FAILURE;
         };
-        return @intFromEnum(ret);
+        return @backingInt(ret);
     } else return c.SDL_APP_CONTINUE;
 }
 
@@ -187,7 +191,7 @@ pub export fn SDL_AppEvent(
             }
             return c.SDL_APP_FAILURE;
         };
-        return @intFromEnum(ret);
+        return @backingInt(ret);
     } else return c.SDL_APP_CONTINUE;
 }
 
@@ -234,7 +238,7 @@ pub export fn SDL_AppQuit(
     result: c.SDL_AppResult,
 ) callconv(.c) void {
     if (@hasDecl(root, "quit")) {
-        root.quit(@ptrCast(@alignCast(app_state)), @enumFromInt(result));
+        root.quit(@ptrCast(@alignCast(app_state)), @fromBackingInt(@intCast(result)));
     }
 }
 

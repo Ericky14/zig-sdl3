@@ -11,7 +11,7 @@ pub fn setup(
     system_include_path: ?std.Build.LazyPath,
 ) void {
     const target = cfg.target;
-    const optimize: std.builtin.OptimizeMode = .ReleaseFast; // https://github.com/libsdl-org/SDL_ttf/issues/566 (ReleaseFast prevents UBSAN from running)
+    const optimize: std.builtin.OptimizeMode = .fast; // https://github.com/libsdl-org/SDL_ttf/issues/566 (ReleaseFast prevents UBSAN from running)
 
     const harfbuzz_enabled = b.option(bool, "enable-harfbuzz", "Use HarfBuzz to improve text shaping") orelse true;
     const upstream = b.lazyDependency("sdl_ttf", .{}) orelse return;

@@ -37,7 +37,7 @@ pub fn build(b: *std.Build) !void {
         bool,
         "c_sdl_strip",
         "Strip debug symbols (default: varies)",
-    ) orelse (optimize == .ReleaseSmall);
+    ) orelse (optimize == .small);
     const c_sdl_sanitize_c = b.option(
         std.zig.SanitizeC,
         "c_sdl_sanitize_c",
@@ -58,7 +58,7 @@ pub fn build(b: *std.Build) !void {
         "c_sdl_install_build_config_h",
         "Additionally install 'SDL_build_config.h' when installing SDL (default: false)",
     ) orelse false;
-    const sdl_system_include_path = b.option(
+    var sdl_system_include_path = b.option(
         std.Build.LazyPath,
         "sdl_system_include_path",
         "System include path for SDL",
@@ -66,12 +66,25 @@ pub fn build(b: *std.Build) !void {
     const sdl_sysroot_path = b.option(
         std.Build.LazyPath,
         "sdl_sysroot_path",
-        "System include path for SDL",
+        "Sysroot path for SDL (derives the system include/framework/library paths when not given)",
     );
 
-    if (sdl_sysroot_path) |val| {
-        b.sysroot = val.getPath(b);
-    }
+    // Zig master removed the build-wide `b.sysroot` that castholm/SDL used to read for
+    // cross builds. Derive the same paths SDL derived from it and pass them through as
+    // explicit SDL build options instead.
+    var sdl_system_framework_path: ?std.Build.LazyPath = null;
+    var sdl_library_path: ?std.Build.LazyPath = null;
+    if (sdl_sysroot_path) |sysroot| switch (target.result.os.tag) {
+        .emscripten => {
+            if (sdl_system_include_path == null) sdl_system_include_path = sysroot.path(b, "include");
+        },
+        .macos => {
+            if (sdl_system_include_path == null) sdl_system_include_path = sysroot.path(b, "usr/include");
+            sdl_system_framework_path = sysroot.path(b, "System/Library/Frameworks");
+            sdl_library_path = .{ .cwd_relative = "/usr/lib" };
+        },
+        else => {},
+    };
 
     const sdl_dep = b.dependency("sdl", .{
         .target = target,
@@ -82,11 +95,12 @@ pub fn build(b: *std.Build) !void {
         .lto = c_sdl_lto,
         .emscripten_pthreads = c_sdl_emscripten_pthreads,
         .install_build_config_h = c_sdl_install_build_config_h,
+        .system_include_path = sdl_system_include_path,
+        .system_framework_path = sdl_system_framework_path,
+        .library_path = sdl_library_path,
     });
 
     const sdl_dep_lib = sdl_dep.artifact("SDL3");
-    if (sdl_system_include_path) |val|
-        sdl_dep_lib.root_module.addSystemIncludePath(val);
     b.installArtifact(sdl_dep_lib);
 
     // SDL options.
@@ -144,8 +158,34 @@ pub fn build(b: *std.Build) !void {
     translate_c.addIncludePath(sdl_dep.path("include"));
     if (sdl_system_include_path) |val|
         translate_c.addSystemIncludePath(val);
+    // Zig master (0.17.0-dev) translate-c cannot process the AVX-512/XOP intrinsic headers
+    // that mingw-w64 <intrin.h> pulls in (SDL_assert.h includes it on MinGW). The bindings
+    // never use intrinsics, so keep that header out of the translation only.
+    if (target.result.os.tag == .windows and target.result.abi == .gnu)
+        translate_c.defineCMacro("__INTRIN_H_", null);
 
     const c_module = translate_c.createModule();
+
+    // Main-callbacks entry point. Translating SDL_main.h with SDL_MAIN_USE_CALLBACKS yields the
+    // exported main()/WinMain() definitions that route into the SDL_App* callbacks. This
+    // used to be an @cImport in src/main_callbacks.zig (removed in Zig 0.17); it is only
+    // pulled into a binary when main_callbacks.zig is referenced.
+    const c_main_callbacks_path = c_source_file_step.add("c_main_callbacks.c",
+        \\#define SDL_MAIN_USE_CALLBACKS 1
+        \\#include <SDL3/SDL_main.h>
+        \\
+    );
+    const translate_c_main_callbacks = b.addTranslateC(.{
+        .root_source_file = c_main_callbacks_path,
+        .target = target,
+        .optimize = optimize,
+    });
+    translate_c_main_callbacks.addIncludePath(sdl_dep.path("include"));
+    if (sdl_system_include_path) |val|
+        translate_c_main_callbacks.addSystemIncludePath(val);
+    if (target.result.os.tag == .windows and target.result.abi == .gnu)
+        translate_c_main_callbacks.defineCMacro("__INTRIN_H_", null);
+    const c_main_callbacks_module = translate_c_main_callbacks.createModule();
 
     const sdl3 = b.addModule("sdl3", .{
         .root_source_file = cfg.root_source_file,
@@ -153,6 +193,7 @@ pub fn build(b: *std.Build) !void {
         .optimize = optimize,
         .imports = &.{
             .{ .name = "c", .module = c_module },
+            .{ .name = "c_main_callbacks", .module = c_main_callbacks_module },
         },
     });
 
@@ -188,7 +229,7 @@ pub fn build(b: *std.Build) !void {
     }
 
     _ = setupDocs(b, sdl3);
-    _ = setupTest(b, cfg, options, c_module);
+    _ = setupTest(b, cfg, options, c_module, c_main_callbacks_module);
 
     _ = try setupExamples(b, sdl3, cfg, example_options);
     _ = try runExample(b, sdl3, cfg, example_options);
@@ -250,7 +291,7 @@ pub fn runExample(b: *std.Build, sdl3: *std.Build.Module, cfg: Config, options: 
 
 pub fn setupExamples(b: *std.Build, sdl3: *std.Build.Module, cfg: Config, options: ExampleOptions) !*std.Build.Step {
     const exp = b.step("examples", "Build all examples");
-    var dir = try b.build_root.handle.openDir(b.graph.io, "examples", .{ .iterate = true });
+    var dir = try b.root.openDir(b.graph.io, "examples", .{ .iterate = true });
     defer dir.close(b.graph.io);
     var dir_iterator = try dir.walkSelectively(b.allocator);
     defer dir_iterator.deinit();
@@ -275,13 +316,14 @@ pub fn setupExamples(b: *std.Build, sdl3: *std.Build.Module, cfg: Config, option
     return exp;
 }
 
-pub fn setupTest(b: *std.Build, cfg: Config, options: *std.Build.Step.Options, c_module: *std.Build.Module) *std.Build.Step.Compile {
+pub fn setupTest(b: *std.Build, cfg: Config, options: *std.Build.Step.Options, c_module: *std.Build.Module, c_main_callbacks_module: *std.Build.Module) *std.Build.Step.Compile {
     const test_module = b.createModule(.{
         .root_source_file = cfg.root_source_file,
         .target = cfg.target,
         .optimize = cfg.optimize,
         .imports = &.{
             .{ .name = "c", .module = c_module },
+            .{ .name = "c_main_callbacks", .module = c_main_callbacks_module },
         },
     });
     const tst = b.addTest(.{
