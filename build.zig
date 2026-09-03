@@ -161,8 +161,15 @@ pub fn build(b: *std.Build) !void {
     // Zig master (0.17.0-dev) translate-c cannot process the AVX-512/XOP intrinsic headers
     // that mingw-w64 <intrin.h> pulls in (SDL_assert.h includes it on MinGW). The bindings
     // never use intrinsics, so keep that header out of the translation only.
-    if (target.result.os.tag == .windows and target.result.abi == .gnu)
+    if (target.result.os.tag == .windows and target.result.abi == .gnu) {
         translate_c.defineCMacro("__INTRIN_H_", null);
+        // In optimized builds mingw's <wchar.h>/<string.h> switch to fortified inline
+        // wrappers (__MINGW_FORTIFY_LEVEL); master's translate-c emits them with an
+        // unused `extern_local_*` constant, which Zig rejects, so every ReleaseSafe/
+        // ReleaseFast build of a consumer failed to compile. The bindings never call
+        // those wrappers: keep the plain declarations.
+        translate_c.defineCMacro("__MINGW_FORTIFY_LEVEL", "0");
+    }
     neuterDeclspec(translate_c, target);
 
     const c_module = translate_c.createModule();
@@ -184,8 +191,10 @@ pub fn build(b: *std.Build) !void {
     translate_c_main_callbacks.addIncludePath(sdl_dep.path("include"));
     if (sdl_system_include_path) |val|
         translate_c_main_callbacks.addSystemIncludePath(val);
-    if (target.result.os.tag == .windows and target.result.abi == .gnu)
+    if (target.result.os.tag == .windows and target.result.abi == .gnu) {
         translate_c_main_callbacks.defineCMacro("__INTRIN_H_", null);
+        translate_c_main_callbacks.defineCMacro("__MINGW_FORTIFY_LEVEL", "0");
+    }
     neuterDeclspec(translate_c_main_callbacks, target);
     const c_main_callbacks_module = translate_c_main_callbacks.createModule();
 
