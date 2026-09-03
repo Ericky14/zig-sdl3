@@ -164,11 +164,11 @@ pub fn build(b: *std.Build) !void {
     if (target.result.os.tag == .windows and target.result.abi == .gnu) {
         translate_c.defineCMacro("__INTRIN_H_", null);
         // In optimized builds mingw's <wchar.h>/<string.h> switch to fortified inline
-        // wrappers (__MINGW_FORTIFY_LEVEL); master's translate-c emits them with an
+        // wrappers (__MINGW_FORTIFY_LEVEL, which _mingw_mac.h derives from _FORTIFY_SOURCE — Zig sets that to 2 in ReleaseSafe); master's translate-c emits them with an
         // unused `extern_local_*` constant, which Zig rejects, so every ReleaseSafe/
         // ReleaseFast build of a consumer failed to compile. The bindings never call
         // those wrappers: keep the plain declarations.
-        translate_c.defineCMacro("__MINGW_FORTIFY_LEVEL", "0");
+        translate_c.defineCMacro("_FORTIFY_SOURCE", "0");
     }
     neuterDeclspec(translate_c, target);
 
@@ -193,7 +193,7 @@ pub fn build(b: *std.Build) !void {
         translate_c_main_callbacks.addSystemIncludePath(val);
     if (target.result.os.tag == .windows and target.result.abi == .gnu) {
         translate_c_main_callbacks.defineCMacro("__INTRIN_H_", null);
-        translate_c_main_callbacks.defineCMacro("__MINGW_FORTIFY_LEVEL", "0");
+        translate_c_main_callbacks.defineCMacro("_FORTIFY_SOURCE", "0");
     }
     neuterDeclspec(translate_c_main_callbacks, target);
     const c_main_callbacks_module = translate_c_main_callbacks.createModule();
