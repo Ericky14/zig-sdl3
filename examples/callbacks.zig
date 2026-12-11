@@ -62,7 +62,7 @@ pub fn iterate(
     return .run;
 }
 
-/// Event loop function for when an event is recieved.
+/// Event loop function for when an event is received.
 pub fn event(
     app_state: *AppState,
     curr_event: sdl3.events.Event,
